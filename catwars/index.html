@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CatWars</title>
+<meta name="description" content="Estratégia em tempo real com gatinhos: da Idade das Cavernas à Era do Éter. Contra o computador ou com um amigo, pelo código da sala.">
+<meta name="theme-color" content="#1a1512">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #1a1512; color: #f5ead9; overflow: hidden; }
+body { font: 17px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; touch-action: none; user-select: none; }
+#canvas { display: block; position: fixed; inset: 0; outline: none; }
+#capa {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 24px; text-align: center; background: #1a1512; transition: opacity .35s;
+}
+#capa.sai { opacity: 0; pointer-events: none; }
+#capa img { width: 132px; height: 132px; }
+#capa h1 { margin: 0; font-size: 44px; line-height: 1; color: #ffb44a; }
+#capa p { margin: 0; max-width: 34em; color: #cdbba6; }
+#barra { width: min(340px, 80vw); height: 10px; border-radius: 5px; background: #3a2d25; overflow: hidden; }
+#barra i { display: block; height: 100%; width: 0; background: #ffb44a; transition: width .2s; }
+button { font: inherit; padding: 10px 22px; border: 1px solid #8a6a48; border-radius: 8px; background: #4d382c; color: inherit; cursor: pointer; }
+button:hover { background: #5d4536; }
+button:focus-visible { outline: 3px solid #ffb44a; outline-offset: 2px; }
+[hidden] { display: none !important; }
+</style>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0">O seu navegador não mostra este jogo. Tente o Chrome, o Edge ou o Firefox atualizado.</canvas>
+<div id="capa">
+  <img src="icon-192.png" alt="">
+  <h1>CatWars</h1>
+  <p id="aviso" role="status">Baixando o jogo…</p>
+  <div id="barra"><i></i></div>
+  <button id="botao" hidden></button>
+</div>
+<script src="index.js"></script>
+<script>
+"use strict";
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2611568,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const $ = (id) => document.getElementById(id);
+
+// --- O que o jogo conta à página (scripts/main/web_app.gd) -----------------------------------
+const estado = { partida: false, rede: false, trocar: false };
+window.catwars = {
+  emPartida(sim) { estado.partida = sim; trocarDeVersao(); },
+  emRede(sim) { estado.rede = sim; trocarDeVersao(); },
+};
+
+// Fechar a aba no meio da partida (Ctrl+W também, e o W anda a câmera): o navegador pergunta antes.
+addEventListener("beforeunload", (e) => {
+  if (estado.partida || estado.rede) e.preventDefault();
+});
+
+// Com a aba escondida o navegador para de pedir quadros, e o jogo do outro lado esperaria. Numa
+// partida em rede, um relógio à parte pede os quadros enquanto ela estiver escondida.
+const pedirQuadro = window.requestAnimationFrame.bind(window);
+const relogio = new Worker(URL.createObjectURL(new Blob(["onmessage = () => setTimeout(() => postMessage(0), 50);"])));
+let naFila = null;
+function rodarFila() {
+  const f = naFila;
+  naFila = null;
+  if (f) f(performance.now());
+}
+relogio.onmessage = () => {
+  if (document.hidden && estado.rede) rodarFila();
+};
+window.requestAnimationFrame = (f) => {
+  naFila = f;
+  if (document.hidden && estado.rede) relogio.postMessage(0);
+  return pedirQuadro(() => { if (naFila === f) rodarFila(); });
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && estado.rede) relogio.postMessage(0);
+});
+
+// Na tela cheia, as teclas do navegador (Ctrl+W, Ctrl+1…) e o Esc chegam ao jogo; segurar Esc sai.
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+});
+addEventListener("contextmenu", (e) => e.preventDefault());
+
+// --- Versão nova e jogo guardado no computador (sw.js) ----------------------------------------
+function trocarDeVersao() {
+  if (estado.trocar && !estado.partida && !estado.rede) location.reload();
+}
+if ("serviceWorker" in navigator) {
+  const jaTinha = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    estado.trocar = jaTinha;
+    trocarDeVersao();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+}
+
+// --- Abrir o jogo ----------------------------------------------------------------------------
+function parar(texto, botao, acao) {
+  $("aviso").textContent = texto;
+  $("barra").hidden = true;
+  $("botao").hidden = !botao;
+  $("botao").textContent = botao || "";
+  $("botao").onclick = acao;
+}
+function abrir() {
+  $("aviso").textContent = "Baixando o jogo…";
+  $("barra").hidden = false;
+  $("botao").hidden = true;
+  const faltando = Engine.getMissingFeatures({ threads: false });
+  if (faltando.length) {
+    console.error(faltando.join("\n"));
+    parar("Este navegador não tem o que o jogo precisa (WebGL 2). Tente o Chrome, o Edge ou o Firefox atualizado, com a aceleração de vídeo ligada.");
+    return;
+  }
+  new Engine(CONFIG).startGame({
+    onProgress(feito, total) {
+      if (total > 0) $("barra").firstElementChild.style.width = Math.round(100 * feito / total) + "%";
+      if (total > 0 && feito >= total) $("aviso").textContent = "Abrindo…";
+    },
+  }).then(() => {
+    $("capa").classList.add("sai");
+    setTimeout(() => $("capa").remove(), 500);
+    $("canvas").focus();
+  }, (erro) => {
+    console.error(erro);
+    parar("O jogo não abriu. Confira a internet e tente de novo.", "Tentar de novo", () => location.reload());
+  });
+}
+if (matchMedia("(any-pointer: fine)").matches) abrir();
+else parar("O CatWars se joga com mouse e teclado. No celular e no tablet ele abre, mas não dá para comandar direito.", "Abrir mesmo assim", abrir);
+</script>
+</body>
+</html>
+
