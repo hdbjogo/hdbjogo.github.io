@@ -43,7 +43,7 @@ button:focus-visible { outline: 3px solid #ffb44a; outline-offset: 2px; }
 <script src="index.js"></script>
 <script>
 "use strict";
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2692540,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4915800,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const $ = (id) => document.getElementById(id);
 
 // --- O que o jogo conta à página (scripts/main/web_app.gd) -----------------------------------
@@ -81,9 +81,13 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && estado.rede) relogio.postMessage(0);
 });
 
-// Na tela cheia, as teclas do navegador (Ctrl+W, Ctrl+1…) e o Esc chegam ao jogo; segurar Esc sai.
+// Na tela cheia, o Esc e os atalhos do navegador que o jogo usa (Ctrl+W, Ctrl+1…) chegam ao jogo; segurar
+// Esc sai. Só essas teclas: sem a lista, o navegador prende todas, e Alt+Tab e a tecla Windows param.
+const TECLAS = ["Escape", "KeyW", "KeyT", "KeyN"].concat([..."0123456789"].map((n) => "Digit" + n));
 document.addEventListener("fullscreenchange", () => {
-  if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+  if (!navigator.keyboard || !navigator.keyboard.lock) return;
+  if (document.fullscreenElement) navigator.keyboard.lock(TECLAS).catch(() => {});
+  else navigator.keyboard.unlock();
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
 
