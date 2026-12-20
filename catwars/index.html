@@ -43,12 +43,13 @@ button:focus-visible { outline: 3px solid #ffb44a; outline-offset: 2px; }
 <script src="index.js"></script>
 <script>
 "use strict";
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2689824,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2692540,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const $ = (id) => document.getElementById(id);
 
 // --- O que o jogo conta à página (scripts/main/web_app.gd) -----------------------------------
 const estado = { partida: false, rede: false, trocar: false };
 window.catwars = {
+  aoPrender: null, // o jogo põe aqui quem mostra e esconde o cursor desenhado (WebCursor)
   emPartida(sim) { estado.partida = sim; trocarDeVersao(); },
   emRede(sim) { estado.rede = sim; trocarDeVersao(); },
 };
@@ -85,6 +86,108 @@ document.addEventListener("fullscreenchange", () => {
   if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
+
+// --- O mouse só do jogo na tela cheia -----------------------------------------------------------
+// Com dois monitores, o cursor escapava pela borda que deveria andar a câmera. Na tela cheia ele fica
+// preso (Pointer Lock): o navegador esconde o cursor e só conta o quanto o mouse andou. Aqui isso
+// vira uma posição, que chega ao jogo como um mouse comum; o cursor quem desenha é o jogo
+// (scripts/ui/web_cursor.gd). Quem prende é o body: com o canvas preso, o Godot acha que o jogo pediu o
+// modo "capturado" e os botões param de responder.
+const tela = $("canvas");
+const mouse = { x: 0, y: 0, telaX: 0, telaY: 0 };
+const nossos = new WeakSet(); // eventos refeitos aqui, que não passam de novo
+const preso = () => document.pointerLockElement === document.body;
+function prender(enchendo) {
+  if (!(document.fullscreenElement || enchendo === true) || preso() || !document.body.requestPointerLock) return;
+  try {
+    const p = document.body.requestPointerLock();
+    if (p && p.catch) p.catch(() => {}); // recusado: o próximo clique tenta de novo
+  } catch (e) {}
+}
+// Encher a tela gasta a permissão do clique; pedindo o mouse antes, um clique só faz as duas coisas.
+const encher = tela.requestFullscreen;
+if (encher) tela.requestFullscreen = function (...opcoes) {
+  prender(true);
+  const p = encher.apply(tela, opcoes);
+  if (p && p.catch) p.catch(() => { if (preso()) document.exitPointerLock(); });
+  return p;
+};
+function porDentro() {
+  const r = tela.getBoundingClientRect();
+  mouse.x = Math.min(Math.max(mouse.x, r.left), r.right - 1);
+  mouse.y = Math.min(Math.max(mouse.y, r.top), r.bottom - 1);
+}
+function entregar(tipo, e) {
+  const novo = new (tipo === "pointermove" ? PointerEvent : MouseEvent)(tipo, {
+    bubbles: true, cancelable: true, view: window, clientX: mouse.x, clientY: mouse.y,
+    movementX: e ? e.movementX : 0, movementY: e ? e.movementY : 0, button: e ? e.button : 0, buttons: e ? e.buttons : 0,
+    ctrlKey: !!e && e.ctrlKey, shiftKey: !!e && e.shiftKey, altKey: !!e && e.altKey, metaKey: !!e && e.metaKey,
+    pointerType: "mouse", pressure: e && e.pressure || 0,
+  });
+  nossos.add(novo);
+  tela.dispatchEvent(novo);
+}
+// O Godot escuta o movimento em "pointermove" e os botões em "mousedown" e "mouseup".
+for (const tipo of ["pointermove", "mousedown", "mouseup", "mouseover", "mouseout", "mouseleave"]) {
+  addEventListener(tipo, (e) => {
+    if (nossos.has(e)) return;
+    if (!preso()) {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.telaX = e.screenX;
+      mouse.telaY = e.screenY;
+      if (tipo === "mousedown") prender();
+      return;
+    }
+    e.stopImmediatePropagation();
+    if (tipo === "mousedown") e.preventDefault(); // o foco do teclado continua no jogo
+    if (tipo === "pointermove") {
+      mouse.x += e.movementX;
+      mouse.y += e.movementY;
+      porDentro();
+    }
+    if (tipo === "pointermove" || tipo === "mousedown" || tipo === "mouseup") entregar(tipo, e);
+  }, true);
+}
+addEventListener("wheel", (e) => {
+  if (nossos.has(e) || !preso()) return;
+  e.stopImmediatePropagation();
+  e.preventDefault(); // Ctrl+roda mudaria o tamanho da página
+  const nova = new WheelEvent("wheel", {
+    bubbles: true, cancelable: true, clientX: mouse.x, clientY: mouse.y, deltaMode: e.deltaMode, deltaX: e.deltaX, deltaY: e.deltaY,
+    ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+  });
+  nossos.add(nova);
+  tela.dispatchEvent(nova);
+}, { capture: true, passive: false });
+document.addEventListener("pointerlockchange", () => {
+  if (preso()) {
+    // A página mudou de lugar ao encher a tela: o cursor continua onde estava no monitor.
+    if (document.fullscreenElement) {
+      mouse.x = mouse.telaX - window.screenX;
+      mouse.y = mouse.telaY - window.screenY;
+    }
+    porDentro();
+    entregar("mouseover");
+    entregar("pointermove");
+  }
+  if (window.catwars.aoPrender) window.catwars.aoPrender(preso());
+});
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) prender();
+  else if (preso()) document.exitPointerLock();
+});
+let largura = innerWidth, altura = innerHeight;
+addEventListener("resize", () => {
+  if (preso()) {
+    mouse.x *= innerWidth / largura;
+    mouse.y *= innerHeight / altura;
+    porDentro();
+  }
+  largura = innerWidth;
+  altura = innerHeight;
+});
+addEventListener("focus", () => prender());
 
 // --- Versão nova e jogo guardado no computador (sw.js) ----------------------------------------
 function trocarDeVersao() {
