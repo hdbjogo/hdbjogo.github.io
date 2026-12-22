@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A Cidade Onde o Tempo Parou</title>
+<meta name="description" content="Um relojoeiro, uma cidade submersa e um relógio que ainda anda. Protótipo.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#071a24">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #071a24; color: #f1dfb8; overflow: hidden; }
+body { font: 17px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+#canvas { display: block; position: fixed; inset: 0; outline: none; }
+#capa { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 24px; text-align: center; background: #071a24; transition: opacity .6s; }
+#capa.sai { opacity: 0; pointer-events: none; }
+#capa img { width: 112px; height: 112px; }
+#capa h1 { margin: 0; font-size: clamp(24px, 5vw, 40px); line-height: 1.15; font-weight: 600; }
+#capa p { margin: 0; max-width: 34em; color: #a9bcc0; }
+#barra { width: min(320px, 80vw); height: 6px; border-radius: 3px; background: #16323e; overflow: hidden; }
+#barra i { display: block; height: 100%; width: 0; background: #c98f3c; transition: width .2s; }
+button { font: inherit; padding: 10px 26px; border: 1px solid #c98f3c; border-radius: 8px; background: #16323e; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #c98f3c; outline-offset: 2px; }
+[hidden] { display: none !important; }
+</style>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0">O seu navegador não mostra este jogo. Tente o Chrome, o Edge ou o Firefox atualizado.</canvas>
+<div id="capa">
+  <img src="icon-192.png" alt="">
+  <h1>A Cidade Onde o Tempo Parou</h1>
+  <p id="aviso" role="status">Protótipo feito de cubos. Melhor com som.</p>
+  <div id="barra" hidden><i></i></div>
+  <button id="botao">Jogar</button>
+</div>
+<script src="index.js"></script>
+<script>
+"use strict";
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":70752,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const $ = (id) => document.getElementById(id);
+addEventListener("contextmenu", (e) => e.preventDefault());
+
+function parar(texto) {
+  $("aviso").textContent = texto;
+  $("barra").hidden = true;
+  $("botao").hidden = false;
+  $("botao").textContent = "Tentar de novo";
+  $("botao").onclick = () => location.reload();
+}
+function abrir() {
+  // No celular, tela cheia e deitada. O iPhone não deixa; lá, basta virar o aparelho.
+  if (matchMedia("(pointer: coarse)").matches && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen()
+      .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape")).catch(() => {});
+  }
+  $("botao").hidden = true;
+  $("barra").hidden = false;
+  $("aviso").textContent = "Baixando…";
+  if (Engine.getMissingFeatures({ threads: false }).length) {
+    parar("Este navegador não tem o que o jogo precisa (WebGL 2). Tente o Chrome, o Edge ou o Firefox atualizado.");
+    return;
+  }
+  if (window.ARGUMENTOS) CONFIG.args = window.ARGUMENTOS; // só no teste automático
+  new Engine(CONFIG).startGame({
+    onProgress(feito, total) {
+      if (total > 0) $("barra").firstElementChild.style.width = Math.round(100 * feito / total) + "%";
+      if (total > 0 && feito >= total) $("aviso").textContent = "Abrindo…";
+    },
+  }).then(() => {
+    $("capa").classList.add("sai");
+    setTimeout(() => $("capa").remove(), 700);
+    $("canvas").focus();
+  }, (erro) => {
+    console.error(erro);
+    parar("O jogo não abriu. Confira a internet e tente de novo.");
+  });
+}
+$("botao").onclick = abrir;
+$("botao").focus();
+if ("serviceWorker" in navigator && !window.ARGUMENTOS) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+</script>
+</body>
+</html>
+
