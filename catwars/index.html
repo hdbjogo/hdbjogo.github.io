@@ -43,14 +43,15 @@ button:focus-visible { outline: 3px solid #ffb44a; outline-offset: 2px; }
 <script src="index.js"></script>
 <script>
 "use strict";
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5244208,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5282388,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const $ = (id) => document.getElementById(id);
 
 // --- O que o jogo conta à página (scripts/main/web_app.gd) -----------------------------------
-const estado = { partida: false, rede: false, trocar: false };
+const estado = { segurar: false, partida: false, rede: false, trocar: false };
 window.catwars = {
   aoPrender: null, // o jogo põe aqui quem mostra e esconde o cursor desenhado (WebCursor)
   emPartida(sim) { estado.partida = sim; trocarDeVersao(); },
+  segurarMouse(sim) { estado.segurar = sim; if (sim) prender(); else soltar(); },
   emRede(sim) { estado.rede = sim; trocarDeVersao(); },
 };
 
@@ -91,8 +92,9 @@ document.addEventListener("fullscreenchange", () => {
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
 
-// --- O mouse só do jogo na tela cheia -----------------------------------------------------------
-// Com dois monitores, o cursor escapava pela borda que deveria andar a câmera. Na tela cheia ele fica
+// --- O mouse só do jogo -------------------------------------------------------------------------
+// Com dois monitores, o cursor escapava pela borda que deveria andar a câmera. Na partida (em janela,
+// com o F11 ou em tela cheia) e nos menus da tela cheia pedida pelo jogo, ele fica
 // preso (Pointer Lock): o navegador esconde o cursor e só conta o quanto o mouse andou. Aqui isso
 // vira uma posição, que chega ao jogo como um mouse comum; o cursor quem desenha é o jogo
 // (scripts/ui/web_cursor.gd). Quem prende é o body: com o canvas preso, o Godot acha que o jogo pediu o
@@ -102,11 +104,28 @@ const mouse = { x: 0, y: 0, telaX: 0, telaY: 0 };
 const nossos = new WeakSet(); // eventos refeitos aqui, que não passam de novo
 const preso = () => document.pointerLockElement === document.body;
 function prender(enchendo) {
-  if (!(document.fullscreenElement || enchendo === true) || preso() || !document.body.requestPointerLock) return;
+  if (!(document.fullscreenElement || estado.segurar || enchendo === true) || preso() || !document.body.requestPointerLock) return;
   try {
     const p = document.body.requestPointerLock();
     if (p && p.catch) p.catch(() => {}); // recusado: o próximo clique tenta de novo
   } catch (e) {}
+}
+let soltamos = false;
+function soltar() {
+  if (!preso() || document.fullscreenElement) return;
+  soltamos = true;
+  document.exitPointerLock();
+}
+// Fora da tela cheia, o Esc é do navegador: solta o mouse e não chega ao jogo. Ali ele abre o menu.
+let escVisto = 0;
+addEventListener("keydown", (e) => { if (e.isTrusted && e.code === "Escape") escVisto = performance.now(); }, true);
+function escDoNavegador() {
+  setTimeout(() => {
+    if (preso() || document.fullscreenElement || !estado.segurar || !document.hasFocus() || performance.now() - escVisto < 400) return;
+    for (const tipo of ["keydown", "keyup"]) {
+      tela.dispatchEvent(new KeyboardEvent(tipo, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
+    }
+  }, 150);
 }
 // Encher a tela gasta a permissão do clique; pedindo o mouse antes, um clique só faz as duas coisas.
 const encher = tela.requestFullscreen;
@@ -174,12 +193,13 @@ document.addEventListener("pointerlockchange", () => {
     porDentro();
     entregar("mouseover");
     entregar("pointermove");
-  }
+  } else if (soltamos) soltamos = false;
+  else escDoNavegador();
   if (window.catwars.aoPrender) window.catwars.aoPrender(preso());
 });
 document.addEventListener("fullscreenchange", () => {
   if (document.fullscreenElement) prender();
-  else if (preso()) document.exitPointerLock();
+  else if (!estado.segurar) soltar();
 });
 let largura = innerWidth, altura = innerHeight;
 addEventListener("resize", () => {
