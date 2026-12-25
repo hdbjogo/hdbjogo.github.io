@@ -1,6 +1,6 @@
-// Guarda o jogo no aparelho: abre rápido e funciona sem internet. tools/web.sh troca ce2e196dbc32 pelo
+// Guarda o jogo no aparelho: abre rápido e funciona sem internet. tools/web.sh troca 89e994c0a458 pelo
 // nome da versão, e uma versão nova baixa inteira antes de entrar no lugar da antiga.
-const CACHE = "tempoparoujogo-ce2e196dbc32";
+const CACHE = "tempoparoujogo-89e994c0a458";
 const FILES = ["./", "index.js", "index.wasm", "index.pck", "index.audio.worklet.js", "index.audio.position.worklet.js",
                "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
