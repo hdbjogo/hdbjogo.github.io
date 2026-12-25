@@ -43,7 +43,7 @@ button:focus-visible { outline: 3px solid #ffb44a; outline-offset: 2px; }
 <script src="index.js"></script>
 <script>
 "use strict";
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5362268,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5410256,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const $ = (id) => document.getElementById(id);
 
 // --- O que o jogo conta à página (scripts/main/web_app.gd) -----------------------------------
@@ -216,13 +216,30 @@ addEventListener("focus", () => prender());
 function trocarDeVersao() {
   if (estado.trocar && !estado.partida && !estado.rede) location.reload();
 }
+let registro = null;
 if ("serviceWorker" in navigator) {
   const jaTinha = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     estado.trocar = jaTinha;
     trocarDeVersao();
   });
-  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+  registro = navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => null);
+}
+// A cópia guardada abre na hora, mas pode ser antiga: quem entrava logo numa partida jogava a versão velha
+// até o fim. Por isso, com internet, a nova baixa antes de o jogo abrir (e a página recarrega nela). Sem
+// internet, ou se a resposta demorar, abre a guardada.
+async function buscarVersaoNova() {
+  if (!registro || !navigator.serviceWorker.controller) return;
+  const reg = await Promise.race([
+    registro.then((g) => g && g.update().then(() => g)).catch(() => null),
+    new Promise((ok) => setTimeout(ok, 4000, null)),
+  ]);
+  const nova = reg && (reg.installing || reg.waiting);
+  if (!nova) return;
+  await new Promise((abrirGuardada) => {
+    parar("Baixando a versão nova do jogo…", "Jogar a versão anterior", abrirGuardada);
+    nova.addEventListener("statechange", () => { if (nova.state === "redundant") abrirGuardada(); });
+  });
 }
 
 // --- Abrir o jogo ----------------------------------------------------------------------------
@@ -257,8 +274,10 @@ function abrir() {
     parar("O jogo não abriu. Confira a internet e tente de novo.", "Tentar de novo", () => location.reload());
   });
 }
-if (matchMedia("(any-pointer: fine)").matches) abrir();
-else parar("O CatWars se joga com mouse e teclado. No celular e no tablet ele abre, mas não dá para comandar direito.", "Abrir mesmo assim", abrir);
+buscarVersaoNova().then(() => {
+  if (matchMedia("(any-pointer: fine)").matches) abrir();
+  else parar("O CatWars se joga com mouse e teclado. No celular e no tablet ele abre, mas não dá para comandar direito.", "Abrir mesmo assim", abrir);
+});
 </script>
 </body>
 </html>
